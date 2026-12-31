@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>Déviation</title>
+		<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #0a0e18; overflow: hidden; touch-action: none; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+/* Une image plus petite que la page, agrandie : l'arrondi laisserait un trait vide d'un pixel au bord. */
+@media (pointer: fine) { #canvas { min-width: 100vw; min-height: 100vh; } }
+
+/* La même place et la même taille que l'écran-titre, qui prend la suite : 1280 × 720, bandes noires comprises. */
+#attente {
+	--u: min(100vw / 1280, 100vh / 720);
+	position: fixed; inset: 0; margin: auto; width: calc(1280 * var(--u)); height: calc(720 * var(--u));
+	background: #161c2a; overflow: hidden; transition: opacity .25s;
+	font: 600 calc(18 * var(--u)) / 1.35 'Trebuchet MS', 'Segoe UI', sans-serif; color: #f5f2e7;
+}
+#attente.fini { opacity: 0; pointer-events: none; }
+#attente > * { position: absolute; left: calc(60 * var(--u)); }
+#logo { left: calc(24 * var(--u)); top: calc(14 * var(--u)); width: calc(620 * var(--u)); }
+#voie {
+	top: calc(268 * var(--u)); width: calc(420 * var(--u)); height: calc(16 * var(--u));
+	background: #0a0e18; border: calc(3 * var(--u)) solid #0a0e18; box-shadow: 0 0 0 calc(2 * var(--u)) #46546f; overflow: hidden;
+}
+#plein { position: relative; height: 100%; background: #ffc21f; transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
+/* Une raie qui passe : le navigateur l'anime même quand le moteur travaille. */
+#raie {
+	position: absolute; top: 0; left: 0; height: 100%; width: calc(90 * var(--u));
+	background: linear-gradient(115deg, transparent 30%, #ffffff66 30% 70%, transparent 70%); animation: passe 1.3s linear infinite;
+}
+@keyframes passe { from { transform: translateX(-100%); } to { transform: translateX(560%); } }
+@media (prefers-reduced-motion: reduce) { #raie { animation: none; opacity: 0; } }
+#mot { top: calc(300 * var(--u)); width: calc(520 * var(--u)); color: #aeb9d6; }
+#encore {
+	top: calc(410 * var(--u)); padding: calc(10 * var(--u)) calc(28 * var(--u)); border: calc(4 * var(--u)) solid #0a0e18; cursor: pointer;
+	background: #ffc21f; color: #0a0e18; font: inherit; font-weight: 800; font-size: calc(22 * var(--u));
+}
+#encore:focus-visible { outline: calc(3 * var(--u)) solid #f5f2e7; }
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<div id="attente">
+			<img id="logo" src="logo.webp" alt="Déviation">
+			<div id="voie"><div id="plein"></div><div id="raie"></div></div>
+			<div id="mot" role="status"></div>
+			<button id="encore" type="button" hidden></button>
+		</div>
+		<noscript>Ce jeu a besoin de JavaScript. This game needs JavaScript.</noscript>
+
+		<script>
+/* paquets à la demande : rempli par build.mjs, lu par src/app/packs.gd */
+window.jeu_paquets = {"packs":{"sounds":{"file":"packs/sounds.9aa9cffbe6.pck","size":773260},"songs":{"file":"packs/songs.a7cc40603e.pck","size":8636440},"sheets":{"file":"packs/sheets.a0e14dd831.pck","size":13393068},"maps":{"file":"packs/maps.0a048874b2.pck","size":5596304},"towers":{"file":"packs/towers.db9d6dd628.pck","size":10218452}},"tunes":{"music/dinner_rush":"packs/dinner_rush.cc3c938f91.ogg","music/monday_rent":"packs/monday_rent.1e4d113083.ogg","music/room_8":"packs/room_8.0b263e30d0.ogg","music/streetlight":"packs/streetlight.67842cdca9.ogg","music/sunny_side":"packs/sunny_side.f2f07afa06.ogg","music/take_it_outside":"packs/take_it_outside.14da5c6395.ogg","ambience/birds":"packs/birds.687eba9ddd.ogg","ambience/crowd":"packs/crowd.864d32a517.ogg","ambience/fair":"packs/fair.017308705f.ogg","ambience/machines":"packs/machines.6882874ee4.ogg","ambience/rooftops":"packs/rooftops.43d667cb0e.ogg","ambience/sea":"packs/sea.bc1c12c090.ogg"}};
+		</script>
+		<script>
+// Godot prépare dès son démarrage les programmes graphiques de la 3D, qui ne servent jamais ici : 6 s sur 9 à la première visite
+// (mesuré dans Edge, réserves vides). On lui en donne d'aussi vides que leur usage ; les autres passent intacts.
+(() => {
+	if (!window.WebGL2RenderingContext) return;
+	const proto = WebGL2RenderingContext.prototype;
+	const send = proto.shaderSource;
+	proto.shaderSource = function (shader, source) {
+		if (source.includes('uniform SceneDataBlock')) {
+			source = this.getShaderParameter(shader, this.SHADER_TYPE) === this.FRAGMENT_SHADER
+				? '#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(0.0); }'
+				: '#version 300 es\nvoid main() { gl_Position = vec4(0.0); }';
+		}
+		return send.call(this, shader, source);
+	};
+})();
+		</script>
+		<script src="salon.js"></script>
+		<script src="index.js"></script>
+		<script>
+(() => {
+	const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1103992,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+	// Notre propre base IndexedDB : avec celle d'office (« /userfs »), deux jeux du même site effacent la sauvegarde l'un de l'autre.
+	// Suit config/name de project.godot. Ne plus jamais changer : les sauvegardes déjà faites seraient perdues.
+	config.persistentPaths = ['/userfs/godot/app_userdata/Déviation'];
+	// Les mêmes langues que le jeu (src/app/locale.gd) ; l'anglais pour tous les autres.
+	const told = {
+		fr: { load: 'Chargement', ready: 'Mise en place', again: 'Réessayer', net: 'Le chargement s\'est interrompu. Vérifie ta connexion, puis réessaie.',
+			old: 'Ton navigateur ne sait pas afficher ce jeu : il lui faut WebGL 2. Mets-le à jour, ou essaie avec Edge, Chrome ou Firefox.' },
+		en: { load: 'Loading', ready: 'Setting up', again: 'Try again', net: 'Loading was interrupted. Check your connection, then try again.',
+			old: 'Your browser cannot show this game: it needs WebGL 2. Update it, or try Edge, Chrome or Firefox.' },
+	};
+	const short = (navigator.language || '').slice(0, 2).toLowerCase();
+	const tongue = short in told ? short : 'en';
+	const words = told[tongue];
+	document.documentElement.lang = tongue;
+	const at = (id) => document.getElementById(id);
+	const NET = 0.75; // part de la barre pour le téléchargement ; le reste est la mise en place, que le jeu fait avancer
+	const show = (ratio) => { at('plein').style.transform = `scaleX(${Math.min(Math.max(ratio, 0), 1)})`; };
+	const fail = (text, error) => {
+		if (error) console.error(error);
+		at('voie').hidden = true;
+		at('mot').textContent = text;
+		at('encore').textContent = words.again;
+		at('encore').hidden = false;
+		at('encore').onclick = () => location.reload();
+		at('encore').focus();
+	};
+	// Le jeu appelle step(0 à 1), puis done() quand son premier écran est dessiné.
+	window.jeu_page = {
+		step: (ratio) => show(NET + (1 - NET) * ratio),
+		done: () => { window.jeu_page.done = () => {}; window.removeEventListener('unhandledrejection', lost); at('attente').classList.add('fini'); setTimeout(() => at('attente').remove(), 300); at('canvas').focus(); },
+	};
+	// Le moteur téléchargé met 5 s à démarrer : la ligne sert pendant ce temps aux paquets que tout le monde demande ensuite.
+	const early = {};
+	window.jeu_avance = { take: (file) => { const got = early[file]; delete early[file]; return got; } };
+	let ahead = () => {
+		ahead = () => {};
+		let line = Promise.resolve();
+		for (const name of ['sounds', 'towers', 'sheets', 'maps']) {
+			const pack = window.jeu_paquets.packs?.[name];
+			if (!pack) continue;
+			line = early[pack.file] = line.then(() => fetch(pack.file)).then((answer) => answer.arrayBuffer())
+				.then((data) => (data.byteLength === pack.size ? data : null)).catch(() => null);
+		}
+	};
+	at('mot').textContent = words.load;
+	if (Engine.getMissingFeatures({ threads: false }).length > 0) return fail(words.old);
+	// Godot ne rend pas l'échec du moteur lui-même (index.wasm) à startGame : il se perdrait, et la barre resterait là pour toujours.
+	const lost = ({ reason }) => { if (/failed (to|loading)|network|load failed/i.test(String(reason?.message ?? reason))) fail(words.net); };
+	window.addEventListener('unhandledrejection', lost);
+	new Engine(config).startGame({
+		onProgress: (got, total) => {
+			if (total > 0) show(NET * got / total);
+			if (got >= total && total > 0) {
+				at('mot').textContent = words.ready;
+				ahead();
+			}
+		},
+	}).catch((error) => fail(words.net, error));
+})();
+		</script>
+	</body>
+</html>
+
