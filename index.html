@@ -2,8 +2,17 @@
 <html lang="fr">
 	<head>
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
 		<title>Déviation</title>
+		<!-- Posée sur l'écran d'accueil d'un téléphone, la page s'ouvre sans barre de navigateur. -->
+		<link rel="manifest" href="manifest.json">
+		<link rel="icon" href="index.icon.png">
+		<link rel="apple-touch-icon" href="index.apple-touch-icon.png">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-title" content="Déviation">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="theme-color" content="#0a0e18">
 		<style>
 html, body, #canvas { margin: 0; padding: 0; border: 0; }
 body { background: #0a0e18; overflow: hidden; touch-action: none; }
@@ -33,6 +42,29 @@ body { background: #0a0e18; overflow: hidden; touch-action: none; }
 	background: linear-gradient(115deg, transparent 30%, #ffffff66 30% 70%, transparent 70%); animation: passe 1.3s linear infinite;
 }
 @keyframes passe { from { transform: translateX(-100%); } to { transform: translateX(560%); } }
+
+/* Téléphone et tablette (classe posée par le script du haut) : la page ne bouge pas sous les doigts, l'attente est à la taille de l'écran. */
+.tel, .tel body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+.tel * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.tel #attente { --u: min(100vw / 890, 100vh / 440); inset: 0; margin: 0; width: auto; height: auto; }
+.tel #attente > * { left: calc(env(safe-area-inset-left) + 24 * var(--u)); }
+.tel #logo { left: calc(env(safe-area-inset-left) + 8 * var(--u)); top: 0; width: calc(400 * var(--u)); }
+.tel #voie { top: calc(180 * var(--u)); }
+.tel #mot { top: calc(216 * var(--u)); }
+.tel #encore { top: calc(290 * var(--u)); min-height: 44px; }
+
+/* Debout : le jeu attend. */
+#tourne { display: none; }
+.tel.debout #tourne {
+	position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
+	padding: 24px calc(24px + env(safe-area-inset-right)) 24px calc(24px + env(safe-area-inset-left)); box-sizing: border-box;
+	background: #161c2a; color: #f5f2e7; text-align: center; font: 600 17px / 1.4 'Trebuchet MS', 'Segoe UI', sans-serif;
+}
+#tourne svg { width: min(62vw, 270px); }
+#tourne b { font-size: 25px; line-height: 1.2; color: #ffc928; }
+#tourne p { margin: 0; max-width: 300px; color: #aebbd6; }
+#tourne .appareil { transform-origin: 100px 100px; animation: pivote 2.6s ease-in-out infinite; }
+@keyframes pivote { 0%, 22% { transform: rotate(0); } 60%, 88% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 @media (prefers-reduced-motion: reduce) { #raie { animation: none; opacity: 0; } }
 #mot { top: calc(300 * var(--u)); width: calc(520 * var(--u)); color: #aeb9d6; }
 #encore {
@@ -53,8 +85,62 @@ body { background: #0a0e18; overflow: hidden; touch-action: none; }
 			<div id="mot" role="status"></div>
 			<button id="encore" type="button" hidden></button>
 		</div>
+		<div id="tourne" role="alert">
+			<svg viewBox="0 0 200 200" aria-hidden="true">
+				<path d="M34 92A66 66 0 0 1 92 34" fill="none" stroke="#0a0e18" stroke-width="17"/><path d="M34 92A66 66 0 0 1 92 34" fill="none" stroke="#ffc928" stroke-width="9"/>
+				<path d="M34 118L16 86H52Z" fill="#ffc928" stroke="#0a0e18" stroke-width="5" stroke-linejoin="round"/>
+				<g class="appareil"><rect x="68" y="42" width="64" height="116" rx="9" fill="#0a0e18"/><rect x="73" y="47" width="54" height="106" rx="5" fill="#1a56b4"/>
+					<path d="M80 80H104V68L122 88L104 108V96H80Z" fill="#ffc928" stroke="#0a0e18" stroke-width="3.5" stroke-linejoin="round"/>
+					<path d="M80 124H120V134H80Z" fill="#f6f3e8" stroke="#0a0e18" stroke-width="3"/><path d="M88 124H96L91 134H83ZM104 124H112L107 134H99Z" fill="#d93425"/></g>
+			</svg>
+			<b></b><p></p>
+		</div>
 		<noscript>Ce jeu a besoin de JavaScript. This game needs JavaScript.</noscript>
 
+		<script>
+// Le téléphone : ce qu'il est, ses bords, le plein écran. Lu par src/app/phone.gd, qui y pose aussi `tell` pour être prévenu.
+(() => {
+	const root = document.documentElement;
+	const agent = navigator.userAgent;
+	// Une tablette d'Apple se dit Macintosh : ses doigts la trahissent.
+	const apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+	const asked = new URLSearchParams(location.search).get('phone');
+	const on = asked ? asked !== '0' : apple || /Android/.test(agent);
+	const tel = window.jeu_tel = { on, apple, tell: () => {} };
+	if (!on) return;
+	root.classList.add('tel');
+	const probe = document.createElement('div');
+	probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+	root.append(probe);
+	tel.read = () => {
+		const edge = getComputedStyle(probe);
+		return [innerWidth, innerHeight, ...['Left', 'Top', 'Right', 'Bottom'].map((side) => parseFloat(edge[`padding${side}`]) || 0)];
+	};
+	const turn = () => { root.classList.toggle('debout', innerHeight > innerWidth); tel.tell('size'); };
+	turn();
+	for (const [who, what] of [[window, 'resize'], [window, 'orientationchange'], [document, 'fullscreenchange']]) who.addEventListener(what, () => { turn(); setTimeout(turn, 350); });
+	// Le téléphone reprend un doigt (appel, notification, geste du système, paume) : Godot le croirait levé, donc le bouton pressé. On le lui
+	// cache, et le jeu lâche tous les doigts (Phone._drop_fingers).
+	const down = new Set();
+	const lose = () => { const all = [...down]; down.clear(); if (all.length) tel.tell('lost', JSON.stringify(all)); };
+	const mark = (event) => { for (const one of event.changedTouches) down[event.type === 'touchstart' ? 'add' : 'delete'](one.identifier); };
+	for (const what of ['touchstart', 'touchend']) window.addEventListener(what, mark, { capture: true, passive: true });
+	window.addEventListener('touchcancel', (event) => { event.stopImmediatePropagation(); lose(); }, true);
+	const left = () => { lose(); tel.tell('left'); };
+	document.addEventListener('visibilitychange', () => { if (document.hidden) left(); });
+	window.addEventListener('pagehide', left);
+	// Ni zoom, ni défilement, ni menu d'appui long : la page est un jeu.
+	for (const what of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick', 'selectstart']) document.addEventListener(what, (event) => event.preventDefault());
+	document.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
+	tel.home = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+	tel.full = () => Boolean(document.fullscreenElement);
+	tel.fills = () => Boolean(root.requestFullscreen && document.fullscreenEnabled) && !matchMedia('(display-mode: standalone)').matches;
+	tel.fill = (yes) => {
+		if (!yes) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
+		if (tel.fills()) root.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+	};
+})();
+		</script>
 		<script>
 /* paquets à la demande : rempli par build.mjs, lu par src/app/packs.gd */
 window.jeu_paquets = {"packs":{"sounds":{"file":"packs/sounds.9aa9cffbe6.pck","size":773260},"songs":{"file":"packs/songs.a7cc40603e.pck","size":8636440},"sheets":{"file":"packs/sheets.a0e14dd831.pck","size":13393068},"maps":{"file":"packs/maps.0a048874b2.pck","size":5596304},"towers":{"file":"packs/towers.db9d6dd628.pck","size":10218452}},"tunes":{"music/dinner_rush":"packs/dinner_rush.cc3c938f91.ogg","music/monday_rent":"packs/monday_rent.1e4d113083.ogg","music/room_8":"packs/room_8.0b263e30d0.ogg","music/streetlight":"packs/streetlight.67842cdca9.ogg","music/sunny_side":"packs/sunny_side.f2f07afa06.ogg","music/take_it_outside":"packs/take_it_outside.14da5c6395.ogg","ambience/birds":"packs/birds.687eba9ddd.ogg","ambience/crowd":"packs/crowd.864d32a517.ogg","ambience/fair":"packs/fair.017308705f.ogg","ambience/machines":"packs/machines.6882874ee4.ogg","ambience/rooftops":"packs/rooftops.43d667cb0e.ogg","ambience/sea":"packs/sea.bc1c12c090.ogg"}};
@@ -80,22 +166,26 @@ window.jeu_paquets = {"packs":{"sounds":{"file":"packs/sounds.9aa9cffbe6.pck","s
 		<script src="index.js"></script>
 		<script>
 (() => {
-	const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1103992,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+	const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1179940,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 	// Notre propre base IndexedDB : avec celle d'office (« /userfs »), deux jeux du même site effacent la sauvegarde l'un de l'autre.
 	// Suit config/name de project.godot. Ne plus jamais changer : les sauvegardes déjà faites seraient perdues.
 	config.persistentPaths = ['/userfs/godot/app_userdata/Déviation'];
 	// Les mêmes langues que le jeu (src/app/locale.gd) ; l'anglais pour tous les autres.
 	const told = {
 		fr: { load: 'Chargement', ready: 'Mise en place', again: 'Réessayer', net: 'Le chargement s\'est interrompu. Vérifie ta connexion, puis réessaie.',
-			old: 'Ton navigateur ne sait pas afficher ce jeu : il lui faut WebGL 2. Mets-le à jour, ou essaie avec Edge, Chrome ou Firefox.' },
+			old: 'Ton navigateur ne sait pas afficher ce jeu : il lui faut WebGL 2. Mets-le à jour, ou essaie avec Edge, Chrome ou Firefox.',
+			turn: 'Tourne ton téléphone', lock: 'Rien ne bouge ? Lève le verrou de rotation de ton téléphone.' },
 		en: { load: 'Loading', ready: 'Setting up', again: 'Try again', net: 'Loading was interrupted. Check your connection, then try again.',
-			old: 'Your browser cannot show this game: it needs WebGL 2. Update it, or try Edge, Chrome or Firefox.' },
+			old: 'Your browser cannot show this game: it needs WebGL 2. Update it, or try Edge, Chrome or Firefox.',
+			turn: 'Turn your phone sideways', lock: 'Nothing moves? Turn off your phone\'s rotation lock.' },
 	};
 	const short = (navigator.language || '').slice(0, 2).toLowerCase();
 	const tongue = short in told ? short : 'en';
 	const words = told[tongue];
 	document.documentElement.lang = tongue;
 	const at = (id) => document.getElementById(id);
+	document.querySelector('#tourne b').textContent = words.turn;
+	document.querySelector('#tourne p').textContent = words.lock;
 	const NET = 0.75; // part de la barre pour le téléchargement ; le reste est la mise en place, que le jeu fait avancer
 	const show = (ratio) => { at('plein').style.transform = `scaleX(${Math.min(Math.max(ratio, 0), 1)})`; };
 	const fail = (text, error) => {
